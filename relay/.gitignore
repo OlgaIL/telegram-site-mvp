@@ -1,0 +1,6 @@
+probe-data/
+probe-media/
+*.jsonl
+*.sqlite*
+.env*
+!.env.example

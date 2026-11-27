@@ -1,0 +1,13 @@
+{
+  "secret_hex": "0101010101010101010101010101010101010101010101010101010101010101",
+  "timestamp": "1795780800",
+  "method": "POST",
+  "path": "/telegram/ingest/events",
+  "bot_id": "123",
+  "content_type": "application/json",
+  "ext": "",
+  "body": "{\"bot_id\":123,\"update_id\":456}",
+  "body_sha256": "6b3c88839c8fb690a4c1af01e1ce26e5783c352c2b4624f19478dad5e10d82c3",
+  "canonical": "1795780800\nPOST\n/telegram/ingest/events\n123\napplication/json\n\n6b3c88839c8fb690a4c1af01e1ce26e5783c352c2b4624f19478dad5e10d82c3",
+  "signature": "595f30e1e37830ad93f7143d31d00d381c18ae97082519398b8df9fc33312ffc"
+}

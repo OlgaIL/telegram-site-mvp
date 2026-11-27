@@ -1,6 +1,8 @@
 # Telegram Зеркало — план внедрения и отката
 
-Архитектура — [ANALYSIS.md](ANALYSIS.md), раздел 3. Контракт — [CONTRACT_DRAFT.md](CONTRACT_DRAFT.md).
+> Обновление 27.11.2026: для исполнения обязательны [DECISIONS.md](DECISIONS.md) и контракт v1. Они заменяют противоречащие им исторические указания ниже.
+
+Архитектура — [ANALYSIS.md](ANALYSIS.md), раздел 3. Контракт — [CONTRACT.md](CONTRACT.md).
 Оценки — рабочие дни агента при одном проходе; неопределённость указана отдельно.
 
 ## Сквозные правила
@@ -54,12 +56,12 @@
 
 | Когда | Строка в чат агента |
 |---|---|
-| Сразу | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\01_audit.md` |
-| После «контракт согласован», два чата одновременно | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\02_relay.md` |
-| | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\03_backend_ingest.md` |
-| После слияния 02 и 03 | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\04_media.md` |
-| После 04 | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\05_failure_tests.md` |
-| После зелёного отчёта 05 | `Выполни инструкцию из файла C:\Users\olgak\PROJECTS\telegram-site-mvp\docs\relay\prompts\06_ops_release.md` |
+| Сразу | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\01_audit.md` |
+| После «контракт согласован», два чата одновременно | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\02_relay.md` |
+| | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\03_backend_ingest.md` |
+| После слияния 02 и 03 | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\04_media.md` |
+| После 04 | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\05_failure_tests.md` |
+| После зелёного отчёта 05 | `Выполни инструкцию из файла C:\Users\olgak\OneDrive\Документы\New project\telegram-relay-work\docs\relay\prompts\06_ops_release.md` |
 
 Общие правила для всех агентов лежат в `prompts\00_COMMON.md`; каждый промпт сам велит прочитать их первым делом.
 
@@ -68,3 +70,12 @@
 - Агенты: 5–7 рабочих дней. Неопределённость ±50 %: основной риск — поведение сети на этапах 2–3 и находки аудита.
 - Ольга: 3–4 часа суммарно, не считая 7 дней наблюдения по 15 минут.
 - Календарно при работе по вечерам: 2–3 недели.
+
+## Фактический старт 27.11
+
+Аудит исходников и контракт v1 выпущены; пробник подготовлен. Продуктовый backend пока не менялся.
+Первый этап идёт в отдельной копии codex/telegram-relay. Клон включает документы PR без слияния исходного PR.
+Для разработки не требуется ждать аренды: задания 02/03 используют поддельные API и отдельную локальную БД.
+Для подтверждения выбранной площадки требуются реальные Э2–Э4. Срок релиза не объявляется до их результата.
+Согласие на технические поправки уже получено; повторно утверждать эти же пункты не требуется.
+Оплату сервера, доступы к нему и точный бюджет Ольга подтверждает отдельно при аренде.

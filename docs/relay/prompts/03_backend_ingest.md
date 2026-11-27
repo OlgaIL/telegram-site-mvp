@@ -1,5 +1,20 @@
 # Задание 03 — основной backend: приём событий, дедупликация, порядок
 
+> Обновление 27.11.2026: для исполнения обязательны [DECISIONS.md](../DECISIONS.md) и контракт v1. Они заменяют противоречащие им исторические указания ниже.
+
+## Уточнение задания 27.11
+
+Список файлов дополнен в AUDIT.md: channels.repository.js и db/index.js можно изменить для одного pg client.
+Миграция 010 включает source_bot_id, relay_media и relay_heartbeats по контракту v1.
+Добавить RELAY_ALLOWED_BOT_IDS и TELEGRAM_BOT_ID для старого webhook (без вызова Telegram из backend).
+Подписанные bot_id/content-type/ext входят в HMAC. Обработчик raw тела до глобального JSON parser.
+Ротация ключа не меняет разрешённый bot_id сама по себе. Обе стороны прогоняют signature-vector.json.
+GET /telegram/ingest/health возвращает 503 при старом poll даже при свежем heartbeat.
+telegram:reprocess требует --bot-id, по умолчанию dry-run, запись только с --apply;
+пересчитывает из журнала локально, не вызывает публичный ingest и не проходит через duplicate-ветку,
+но сохраняет версионную защиту и аудит операции. Доказать реальное повторное применение тестом.
+
+
 Сначала прочитай `docs\relay\prompts\00_COMMON.md`, `docs\relay\CONTRACT.md` и `docs\relay\AUDIT.md` целиком.
 Без согласованного `CONTRACT.md` не начинай.
 
@@ -20,7 +35,7 @@
    Ответ 200 — только после фиксации. Ошибка базы — 500.
 4. **Защита порядка** в `server/repositories/posts.repository.js`: upsert применяется, только если входящая версия не старше сохранённой.
    `edited_at` не обнуляется поздним `channel_post`. Поля фото не меняются, если `file_unique_id` тот же.
-5. **Сигнал «жив»**: `POST /telegram/ingest/heartbeat` и `GET /health/telegram`
+5. **Сигнал «жив»**: `POST /telegram/ingest/heartbeat` и `GET /telegram/ingest/health`
    («ok», если сигнал свежее 3 минут и старейшее недоставленное событие моложе 10 минут; наружу — только статус и возраст сигнала).
 6. **Старый webhook** `POST /telegram/webhook`: при ошибке обработки отвечать 500, а не 200; при пустом `TELEGRAM_WEBHOOK_SECRET` отвечать 503.
    Обработку перевести на тот же код, что у нового маршрута (ключ события — `update_id`).
