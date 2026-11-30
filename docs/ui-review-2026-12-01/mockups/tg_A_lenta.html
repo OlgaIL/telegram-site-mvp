@@ -1,0 +1,585 @@
+<!-- Как это сделано (вариант A «Живая лента», Telegram Зеркало)
+1. «Пост прилетает» (hero): цикл ~7 с в JS (setInterval + setTimeout). Шаги: в «телефон» добавляется пузырь поста; по SVG-пути (кривая Безье) бежит искра — requestAnimationFrame + path.getPointAtLength(), «хвост» — stroke-dasharray/dashoffset при pathLength=1; затем в ленту «браузера» вставляется карточка (анимация max-height/opacity/translateY, старые сдвигаются сами, лишняя убирается), по ней проходит радужный блик (::after + @keyframes). В настоящем сайте: тот же компонент, данные — из API ленты; на телефоне используется второй SVG (вертикальный путь), переключение media query.
+2. «Остров»: fixed-пилюля с data-state="idle|new|steps"; ширина меняется через transition width, содержимое — три слоя с crossfade (opacity+visibility). Секунды «обновлено N с назад» — setInterval 1 с. На #connect показывает шаги 1 Заявка · 2 Бот · 3 Готово. Цвет #101935 с прозрачностью + backdrop-filter, не чёрный.
+3. Фон: три размытых пятна (filter: blur) с медленным @keyframes translate (24–34 с); на телефоне пятен два и они меньше.
+4. Слово «уже»: background: linear-gradient(...) + background-clip:text, background-size:300%, анимация background-position 8 с.
+5. Блик на главной кнопке: ::after с линейным градиентом, translateX раз в ~6 с.
+6. «Как это работает»: стеклянные карточки (backdrop-filter) и линия-«зарядка»: scaleX/scaleY по CSS-переменной --p, которую в JS считает scroll-слушатель (позиция блока в окне); карточки «включаются» по порогам.
+7. Сайт канала: CSS-переменные тем (data-theme: светлая/тёплая/контраст), карточка раскрывается в чтение в той же секции (JS, без перехода). Обложки — CSS-градиент + inline-SVG сценки.
+8. Hash-роутер: <main data-page>, окончание -demo замораживает главный эффект (искра в полёте, остров раскрыт, блик на карточке). prefers-reduced-motion: движение выключено, показывается застывшее состояние.
+Без библиотек и внешних картинок; только Google Fonts (Manrope) с запасными системными. -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мокап · Telegram Зеркало · A «Живая лента»</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#101935;--mut:#4a5578;--blue:#1b72d8;--line:rgba(16,25,53,.1);--glass:rgba(255,255,255,.62)}
+*{box-sizing:border-box}
+html{scroll-behavior:auto}
+body{margin:0;font-family:Manrope,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f5f8ff;color:var(--ink);font-size:17px;line-height:1.55;overflow-x:hidden;-webkit-text-size-adjust:100%}
+a{color:inherit}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #7c5cff;outline-offset:2px}
+.mockbar{position:fixed;top:0;left:0;right:0;height:36px;background:#e4e6ec;border-bottom:1px solid #cfd3dc;display:flex;align-items:center;gap:14px;padding:0 12px;font:12px/36px system-ui,Arial,sans-serif;color:#444;z-index:300;overflow-x:auto;white-space:nowrap}
+.mockbar b{font-weight:600;flex:none}
+.mockbar nav{display:flex;gap:4px;margin-left:auto;flex:none}
+.mockbar a{text-decoration:none;padding:3px 9px;border-radius:6px;color:#333}
+.mockbar a.act{background:#fff;font-weight:700}
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.bl{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75}
+.bl.a{width:520px;height:520px;background:#8fd3ff;left:-120px;top:60px;animation:d1 26s ease-in-out infinite alternate}
+.bl.b{width:560px;height:560px;background:#c9bcff;right:-160px;top:200px;animation:d2 32s ease-in-out infinite alternate}
+.bl.c{width:480px;height:480px;background:#b9f3e4;left:30%;bottom:-200px;animation:d3 29s ease-in-out infinite alternate}
+@keyframes d1{to{transform:translate(220px,160px) scale(1.15)}}
+@keyframes d2{to{transform:translate(-260px,120px) scale(.9)}}
+@keyframes d3{to{transform:translate(180px,-120px) scale(1.2)}}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);border:1px solid rgba(255,255,255,.85);box-shadow:0 12px 40px rgba(60,90,160,.12);border-radius:24px}
+main{display:none}
+main.on{display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+/* остров */
+.island{position:fixed;top:44px;left:50%;transform:translateX(-50%);height:38px;width:min(330px,calc(100vw - 24px));border-radius:999px;background:rgba(16,25,53,.84);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#eef3ff;font-size:13px;font-weight:600;z-index:250;overflow:hidden;box-shadow:0 8px 28px rgba(16,25,53,.28);transition:width .55s cubic-bezier(.3,1.25,.5,1)}
+.island[data-state=new]{width:min(390px,calc(100vw - 24px))}
+.island[data-state=steps]{width:min(400px,calc(100vw - 24px))}
+.island>*{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s;text-decoration:none;color:inherit;padding:0 12px}
+.island[data-state=idle] .i-idle,.island[data-state=new] .i-new,.island[data-state=steps] .i-steps{opacity:1;visibility:visible}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:pulse 2s infinite;flex:none}
+@keyframes pulse{70%{box-shadow:0 0 0 8px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+.i-steps span{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;opacity:.6;transition:all .4s}
+.i-steps span i{font-style:normal;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:11px}
+.i-steps span.cur{opacity:1;background:rgba(255,255,255,.16)}
+.i-steps span.cur i{background:linear-gradient(135deg,#2aabee,#7c5cff)}
+.i-steps span.done{opacity:.95}
+.i-steps span.done i{background:#3ddc97;color:#06281b}
+.i-steps em{font-style:normal;opacity:.4}
+/* шапка */
+.top{margin:92px auto 0;max-width:1200px;padding:0 16px}
+.cap{display:flex;align-items:center;gap:20px;padding:9px 10px 9px 20px;border-radius:999px;background:rgba(255,255,255,.66);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 34px rgba(60,90,160,.12)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;text-decoration:none;font-size:17px;letter-spacing:-.01em}
+.logo svg{width:30px;height:30px;flex:none}
+.cap nav{display:flex;gap:6px;margin-left:auto}
+.cap nav a{text-decoration:none;font-weight:600;font-size:15px;padding:8px 14px;border-radius:999px;color:var(--mut)}
+.cap nav a:hover{background:rgba(31,122,224,.08);color:var(--ink)}
+.cap .btn{margin-left:4px}
+.btn{min-height:46px;padding:0 24px;border-radius:999px;font-weight:800;font-size:16px;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap;transition:transform .2s,box-shadow .2s}
+.btn:hover{transform:translateY(-1px)}
+.btn-main{background:var(--blue);color:#fff;position:relative;overflow:hidden;box-shadow:0 8px 22px rgba(27,114,216,.35)}
+.btn-main::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 38%,rgba(255,255,255,.55) 50%,transparent 62%);transform:translateX(-130%);animation:sheen 6s ease-in-out infinite}
+@keyframes sheen{0%,70%{transform:translateX(-130%)}100%{transform:translateX(130%)}}
+.btn-ghost{background:rgba(255,255,255,.72);border:1px solid var(--line);color:var(--ink)}
+.btn-sm{min-height:44px;padding:0 18px;font-size:15px}
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:28px;align-items:center;padding:44px 0 40px}
+h1{font-size:clamp(36px,4.6vw,66px);line-height:1.04;letter-spacing:-.025em;font-weight:800;margin:0 0 20px}
+.hl{background:linear-gradient(90deg,#2aabee,#7c5cff,#22d3ee,#2aabee);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;animation:flow 8s linear infinite}
+@keyframes flow{to{background-position:-300% 0}}
+.lead{font-size:19px;color:var(--mut);max-width:30em;margin:0 0 26px}
+.acts{display:flex;gap:12px;flex-wrap:wrap}
+.note{margin:18px 0 0;font-size:14px;color:var(--mut);font-weight:600;display:flex;align-items:center;gap:8px}
+/* сцена */
+.scene{position:relative;display:grid;grid-template-columns:210px 64px minmax(0,1fr);align-items:center}
+.phone{width:210px;height:380px;border-radius:34px;background:#fff;border:7px solid #1d2a55;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(40,70,140,.25)}
+.pt{display:flex;align-items:center;gap:8px;padding:9px 10px;background:linear-gradient(135deg,#2aabee,#1b72d8);color:#fff}
+.pt .pa,.av{font-style:normal;width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#ffd6a5,#ff9ec4);color:#6b2140;display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.pt b{font-size:12px;display:block;line-height:1.2}
+.pt small{font-size:10px;opacity:.9}
+.pb{flex:1;background:#e7f0fb;padding:10px 8px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;overflow:hidden}
+.bub{background:#fff;border-radius:14px 14px 14px 4px;padding:6px;box-shadow:0 2px 8px rgba(40,70,140,.12);font-size:11px;line-height:1.35;animation:pop .6s cubic-bezier(.3,1.4,.5,1)}
+.bub .cv{height:62px;border-radius:9px;margin-bottom:5px}
+.bub b{display:block;font-size:11.5px}
+.bub span{color:var(--mut)}
+.bub i{display:block;text-align:right;font-style:normal;font-size:9.5px;color:#7886a8}
+@keyframes pop{from{opacity:0;transform:translateY(24px) scale(.9)}}
+.link{width:64px;height:380px;overflow:visible}
+.link.v{display:none}
+.link .base{fill:none;stroke:url(#lg);stroke-width:3;stroke-linecap:round;opacity:.55}
+.link .tr{fill:none;stroke:url(#lg);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 6px #5cc8ff)}
+.link .sp{fill:#fff;stroke:#7c5cff;stroke-width:3;filter:drop-shadow(0 0 8px #22d3ee);opacity:0}
+.browser{height:380px;border-radius:18px;background:rgba(255,255,255,.82);border:1px solid rgba(255,255,255,.95);box-shadow:0 20px 50px rgba(40,70,140,.2);overflow:hidden;display:flex;flex-direction:column}
+.bb{display:flex;align-items:center;gap:6px;padding:9px 12px;background:rgba(235,242,255,.9);border-bottom:1px solid var(--line)}
+.bb i{width:9px;height:9px;border-radius:50%;background:#c3cde6}
+.bb span{margin-left:8px;font-size:12px;font-weight:600;color:var(--mut);background:#fff;border-radius:999px;padding:2px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs{padding:12px 14px;flex:1;overflow:hidden}
+.mh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.mh b{font-size:15px;display:block;line-height:1.2}
+.mh small{color:var(--mut);font-size:12px}
+.mh .av{width:34px;height:34px}
+.feed{display:flex;flex-direction:column;gap:8px}
+.mc{display:flex;gap:10px;align-items:center;padding:8px;border-radius:14px;background:#fff;box-shadow:0 2px 10px rgba(40,70,140,.08);position:relative;overflow:hidden}
+.mc .cv{width:74px;height:54px;border-radius:10px;flex:none}
+.mc small{color:var(--mut);font-size:11px;font-weight:600}
+.mc b{display:block;font-size:13px;line-height:1.25}
+.mc.new{animation:slin .7s cubic-bezier(.2,.9,.3,1)}
+@keyframes slin{from{max-height:0;opacity:0;transform:translateY(-16px);padding-top:0;padding-bottom:0}to{max-height:90px;opacity:1}}
+.mc::after,.card.new::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 30%,rgba(143,211,255,.7) 42%,rgba(201,188,255,.75) 50%,rgba(185,243,228,.7) 58%,transparent 70%);transform:translateX(-120%);opacity:0;pointer-events:none}
+.mc.new::after,.card.new::after{animation:shine 1.3s ease-out .35s 1 forwards}
+@keyframes shine{0%{transform:translateX(-120%);opacity:1}100%{transform:translateX(120%);opacity:1}}
+.freeze .mc.new::after{animation:none;transform:translateX(0);opacity:.85}
+/* обложки */
+.cv{background:linear-gradient(135deg,#bfe6ff,#e9dcff);position:relative;overflow:hidden}
+.cv svg{position:absolute;inset:0;width:100%;height:100%}
+.cv.lamp{background:linear-gradient(135deg,#ffeccb,#ffd3e6)}
+.cv.kitchen{background:linear-gradient(135deg,#c9f4e6,#bfe0ff)}
+.cv.mirror{background:linear-gradient(135deg,#dcd3ff,#bfeaff)}
+.cv.read{background:linear-gradient(135deg,#d3e6ff,#fbd6ee)}
+.cv.yard{background:linear-gradient(135deg,#c8f1d9,#c6e3ff)}
+.cv.sign{background:linear-gradient(135deg,#ffe3cb,#e1d4ff)}
+.cv.cube{background:linear-gradient(135deg,#e6ecff,#cfd9ff)}
+.cv.persp{background:linear-gradient(135deg,#cde8ff,#e0d4ff)}
+/* секции */
+section{padding:34px 0}
+h2{font-size:clamp(28px,3.6vw,44px);line-height:1.1;letter-spacing:-.02em;font-weight:800;margin:0 0 12px}
+.sub{color:var(--mut);margin:0 0 26px;max-width:36em}
+.flow{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.fl{position:absolute;left:0;right:0;top:41px;height:4px;border-radius:4px;background:rgba(16,25,53,.1)}
+.fl i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#2aabee,#7c5cff,#22d3ee);box-shadow:0 0 14px rgba(42,171,238,.8);transform-origin:0 50%;transform:scaleX(var(--p,0))}
+.step{position:relative;padding:22px;min-height:230px}
+.num{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:800;box-shadow:0 2px 10px rgba(40,70,140,.15);transition:all .5s}
+.step.on .num{background:linear-gradient(135deg,#2aabee,#7c5cff);color:#fff;box-shadow:0 0 0 6px rgba(124,92,255,.15),0 0 20px rgba(42,171,238,.6)}
+.step h3{margin:14px 0 6px;font-size:20px;line-height:1.2}
+.step p{margin:0 0 14px;color:var(--mut);font-size:15.5px}
+.vis{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.vis .f{flex:1;padding:8px 12px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--mut);font-weight:600}
+.vis .f::after{content:"";display:inline-block;width:2px;height:14px;background:var(--blue);margin-left:2px;vertical-align:-2px;animation:blink 1s step-end infinite}
+@keyframes blink{50%{opacity:0}}
+.chip{padding:7px 12px;border-radius:999px;background:#e8f1ff;color:#134e9c}
+.chip.g{background:#d9f7ec;color:#0b5a3f}
+.vis .arrow{color:var(--blue)}
+.vis .mini{flex:1;padding:8px;border-radius:12px;background:#fff;display:flex;gap:8px;align-items:center;border:1px solid var(--line)}
+.vis .mini .cv{width:34px;height:26px;border-radius:6px;flex:none}
+.browserbig{border-radius:22px;overflow:hidden;background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.95);box-shadow:0 18px 50px rgba(40,70,140,.16)}
+.browserbig .bs{padding:16px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.beta{padding:26px}
+.beta h3{margin:0 0 12px;font-size:19px}
+.beta ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.beta li{padding-left:28px;position:relative;font-size:16px}
+.beta li::before{content:"";position:absolute;left:0;top:4px;width:18px;height:18px;border-radius:50%;background:#d9f7ec url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.5l2.6 2.6L13 6.5' fill='none' stroke='%230b5a3f' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
+.beta.no li::before{background:#eef0f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M6 6l6 6M12 6l-6 6' fill='none' stroke='%234a5578' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")}
+.next{margin-top:14px;padding:12px 14px;border-radius:14px;background:rgba(124,92,255,.1);font-size:15px;font-weight:600}
+.ph{margin-top:16px;border:2px dashed rgba(16,25,53,.28);border-radius:18px;padding:16px;text-align:center;color:var(--mut);font-weight:600;font-size:15px}
+.find{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:24px}
+.find label{font-weight:800;font-size:20px;flex:1 1 220px}
+.inp{flex:2 1 260px;min-height:48px;border-radius:999px;border:1px solid rgba(16,25,53,.2);background:#fff;padding:0 20px;font-size:16px}
+.found{flex-basis:100%;margin:6px 0 0;font-weight:600}
+.cta{text-align:center;padding:48px 24px}
+.cta h2{max-width:14em;margin:0 auto 18px}
+footer{padding:30px 0 80px;color:var(--mut);font-size:14px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+footer a{font-weight:600}
+/* посадочная */
+.aud{display:inline-flex;gap:4px;padding:5px;border-radius:999px;background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.9);margin-top:34px}
+.aud a{padding:8px 16px;border-radius:999px;text-decoration:none;font-weight:700;font-size:15px;color:var(--mut)}
+.aud a.on{background:var(--blue);color:#fff}
+.tag{display:inline-block;padding:5px 14px;border-radius:999px;background:rgba(124,92,255,.12);color:#4a2fc4;font-weight:800;font-size:14px;margin-bottom:16px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.three .glass{padding:22px}
+.three h3{margin:0 0 6px;font-size:19px;line-height:1.25}
+.three p{margin:0;color:var(--mut);font-size:15.5px}
+/* сайт канала */
+.tbar{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;padding:30px 0 14px}
+.sug{font-size:13px;color:var(--mut);font-weight:600}
+.seg{display:inline-flex;padding:4px;border-radius:999px;background:rgba(255,255,255,.75);border:1px solid var(--line)}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:999px;cursor:pointer;font-weight:700;font-size:14px;min-height:36px;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.site{--sb:#f7faff;--si:#101935;--sc:#fff;--sm:#4a5578;--sa:#1b72d8;--sl:rgba(16,25,53,.1);background:var(--sb);color:var(--si);border-radius:28px;padding:30px;box-shadow:0 18px 60px rgba(40,70,140,.14);transition:background .4s,color .4s}
+.site[data-theme=warm]{--sb:#fbf3e8;--si:#2b2118;--sc:#fffaf2;--sm:#6a5a4a;--sa:#a8481a;--sl:rgba(43,33,24,.14)}
+.site[data-theme=contrast]{--sb:#fff;--si:#000;--sc:#fff;--sm:#222;--sa:#0b3fb8;--sl:#101935}
+.site .sh{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.site .sh .av{width:64px;height:64px;font-size:26px}
+.site .sh h2,.site .sh h1{font-size:clamp(26px,3vw,38px);margin:0;line-height:1.1;letter-spacing:-.02em;font-weight:800}
+.site .sh p{margin:2px 0 0;color:var(--sm)}
+.site .sh .btn{margin-left:auto;background:var(--sa);color:#fff}
+.site .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{background:var(--sc);border:1px solid var(--sl);border-radius:20px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.site[data-theme=contrast] .card{border-width:2px}
+.card .cv{aspect-ratio:16/10}
+.card .tx{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.card small{color:var(--sm);font-weight:700;font-size:13px}
+.card small em{font-style:normal;color:var(--sa)}
+.card h3{margin:0;font-size:19px;line-height:1.25}
+.card p{margin:0;color:var(--sm);font-size:15px}
+.card .rd{margin-top:auto;align-self:flex-start;background:none;border:0;color:var(--sa);font-weight:800;cursor:pointer;padding:8px 0;min-height:44px;font-size:15px}
+.badge{position:absolute;top:10px;left:10px;z-index:2;background:linear-gradient(90deg,#2aabee,#7c5cff);color:#fff;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px}
+.made{text-align:center;color:var(--sm);font-size:13px;margin:24px 0 0}
+.read{max-width:720px;margin:0 auto}
+.read .back{background:none;border:0;color:var(--sa);font-weight:800;cursor:pointer;padding:8px 0;min-height:44px;font-size:15px}
+.read .cv{height:260px;border-radius:22px;margin:8px 0 18px}
+.read h1{font-size:clamp(30px,3.6vw,46px)}
+.read p{font-size:18px;color:var(--si);margin:0 0 14px}
+.read ul{margin:0 0 14px;padding-left:22px;font-size:18px}
+.site.mini{padding:14px;border-radius:18px;box-shadow:none}
+.site.mini .sh{margin-bottom:12px;gap:10px}
+.site.mini .sh .av{width:40px;height:40px;font-size:17px}
+.site.mini .sh h2{font-size:18px}
+.site.mini .sh p{font-size:13px}
+.site.mini .sh .btn{min-height:34px;font-size:12px;padding:0 12px}
+.site.mini .grid{gap:10px}
+.site.mini .card h3{font-size:14.5px}
+.site.mini .card p{font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.site.mini .card .tx{padding:10px 12px 8px;gap:3px}
+.site.mini .card small{font-size:11.5px}
+.site.mini .card .rd{min-height:30px;padding:2px 0;font-size:13px}
+.site.mini .made{margin-top:12px}
+/* подключение */
+.wiz{max-width:760px;margin:36px auto 0;padding:34px}
+.wiz h1{font-size:clamp(30px,3.8vw,46px);margin-bottom:8px}
+.pan{display:none}
+.pan.on{display:block;animation:pop2 .5s ease}
+@keyframes pop2{from{opacity:0;transform:translateY(10px)}}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.frames{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.fr{background:#fff;border-radius:18px;padding:12px;border:1px solid var(--line);font-size:13.5px;font-weight:700}
+.fr .scr{height:96px;border-radius:12px;background:#eaf1fc;margin-bottom:8px;padding:8px;display:flex;flex-direction:column;gap:5px;justify-content:center}
+.scr i{display:block;height:12px;border-radius:6px;background:#fff}
+.scr i.hot{background:linear-gradient(90deg,#2aabee,#7c5cff);box-shadow:0 0 12px rgba(42,171,238,.7);position:relative}
+.scr i.hot::after{content:"+ Бот";position:absolute;right:6px;top:-1px;font:800 9px/12px Manrope,sans-serif;color:#fff;font-style:normal}
+.scr i.w{width:60%}
+.done{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#e8f1ff;font-weight:800;margin-top:14px;word-break:break-all}
+/* cookie */
+.cookie{position:fixed;left:14px;bottom:14px;z-index:260;max-width:290px;padding:12px 14px;font-size:13px;line-height:1.4;display:flex;flex-direction:column;gap:8px;border-radius:18px}
+.cookie div{display:flex;gap:8px}
+.cookie button{flex:1;min-height:44px;border-radius:999px;font-weight:700;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:14px}
+.cookie button.ok{background:var(--blue);color:#fff;border-color:var(--blue)}
+.cookie.gone{display:none}
+.cs{display:none}
+.scap{margin:10px 0 0;text-align:center;font-size:12px;color:#6b7694}
+/* телефон */
+@media (max-width:900px){
+ .hero{grid-template-columns:1fr;padding-top:28px}
+ .cols,.three,.frames{grid-template-columns:1fr}
+ .site .grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:720px){
+ .cap nav{display:none}
+ .cap .btn{margin-left:auto;padding:0 14px;font-size:14px}
+ .cap{padding-left:14px;gap:8px}
+ .logo{white-space:nowrap;font-size:15px;gap:7px}
+ .logo svg{width:24px;height:24px}
+ .hero{padding:20px 0 28px}
+ h1{margin-bottom:12px}
+ .lead{margin-bottom:18px}
+ .wrap{padding:0 16px}
+ h1{font-size:36px}
+ .lead{font-size:17px}
+ .scene{grid-template-columns:minmax(0,1fr);justify-items:center;gap:0}
+ .phone{width:250px;height:280px}
+ .link.h{display:none}
+ .link.v{display:block;width:60px;height:72px}
+ .browser{width:100%;height:340px}
+ .bl.c{display:none}.bl{filter:blur(50px)}.bl.a{width:320px;height:320px}.bl.b{width:340px;height:340px}
+ .flow{grid-template-columns:1fr}
+ .fl{left:41px;right:auto;top:0;bottom:0;width:4px;height:auto}
+ .fl i{transform-origin:50% 0;transform:scaleY(var(--p,0))}
+ .site{padding:18px}
+ .site .grid{grid-template-columns:1fr}
+ .site.mini .grid{grid-template-columns:1fr 1fr}
+ .site.mini .card p{display:none}
+ .site .sh .btn{margin-left:0}
+ .tbar{justify-content:flex-start}
+ .seg button{padding:8px 10px}
+ .wiz{padding:22px}
+ .cookie{right:14px;left:14px;bottom:8px;max-width:none;flex-direction:row;align-items:center;gap:8px;padding:6px 8px 6px 12px;border-radius:16px;min-height:0;font-size:13px;line-height:1.2}
+ .cookie>span{flex:1}.cl{display:none}.cs{display:inline}
+ .cookie div{flex:none}
+ .cookie button{flex:none;min-height:44px;padding:0 10px;font-size:13px}
+ .acts .btn{flex:1 1 100%}
+}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+ .btn-main::after{display:none}
+}
+</style>
+</head>
+<body>
+<div class="mockbar"><b>Мокап · A «Живая лента»</b>
+<nav id="mnav"><a href="#home">Главная</a><a href="#home-demo">Главная · demo</a><a href="#landing">Эксперту</a><a href="#landing-author">Автору</a><a href="#landing-school">Школе</a><a href="#site">Сайт канала</a><a href="#connect">Подключение</a></nav></div>
+<div class="bg" aria-hidden="true"><i class="bl a"></i><i class="bl b"></i><i class="bl c"></i></div>
+
+<div class="island" id="island" data-state="idle" role="status" aria-live="polite">
+ <span class="i-idle"><b class="dot"></b><span>Анна · Интерьеры · обновлено <em id="sec" style="font-style:normal">3</em> с назад</span></span>
+ <a class="i-new" href="#site"><b class="dot"></b>Новая публикация на сайте →</a>
+ <span class="i-steps"><span data-s="1"><i>1</i>Заявка</span><em>·</em><span data-s="2"><i>2</i>Бот</span><em>·</em><span data-s="3"><i>3</i>Готово</span></span>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2aabee"/><stop offset=".5" stop-color="#7c5cff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs></svg>
+
+<header class="top"><div class="cap">
+ <a class="logo" href="#home" aria-label="Telegram Зеркало — на главную"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M2 15 13 3v24z" fill="#2aabee"/><path d="M28 15 17 3v24z" fill="#7c5cff" opacity=".9"/></svg>Telegram Зеркало</a>
+ <nav aria-label="Основное"><a href="#home">Как работает</a><a href="#site">Пример</a><a href="#connect">Вход</a></nav>
+ <a class="btn btn-main btn-sm" href="#connect">Подключить канал</a>
+</div></header>
+
+<!-- ГЛАВНАЯ -->
+<main data-page="home">
+<div class="wrap">
+ <div class="hero">
+  <div>
+   <h1>Пост в Telegram — и он <span class="hl">уже</span> на сайте</h1>
+   <p class="lead">Ведите канал как обычно. Каждая новая публикация сама становится страницей вашего сайта.</p>
+   <div class="acts"><a class="btn btn-main" href="#connect">Подключить канал</a><a class="btn btn-ghost" href="#site">Посмотреть пример</a></div>
+   <p class="note"><b class="dot"></b>Бесплатная закрытая бета · подключаем лично</p>
+  </div>
+  <div class="scenebox">
+  <div class="scene" id="scene" aria-label="Пост из Telegram появляется на сайте">
+   <div class="phone"><div class="pt"><i class="pa">А</i><div><b>Анна · Интерьеры</b><small>публичный канал</small></div></div><div class="pb" id="pb"></div></div>
+   <svg class="link h" viewBox="0 0 64 380" aria-hidden="true"><path class="base" d="M0 300C42 300 22 112 64 112"/><path class="tr" pathLength="1" d="M0 300C42 300 22 112 64 112" stroke-dasharray="0 2"/><circle class="sp" r="7"/></svg>
+   <svg class="link v" viewBox="0 0 60 72" aria-hidden="true"><path class="base" d="M20 0C20 40 44 30 40 72"/><path class="tr" pathLength="1" d="M20 0C20 40 44 30 40 72" stroke-dasharray="0 2"/><circle class="sp" r="7"/></svg>
+   <div class="browser"><div class="bb"><i></i><i></i><i></i><span>tg4you.ru/site/anna</span></div><div class="bs"><div class="mh"><i class="av">А</i><div><b>Анна · Интерьеры</b><small>Заметки о том, как сделать дом светлее</small></div></div><div class="feed" id="hf"></div></div></div>
+  </div>
+  <p class="scap">Пример: канал и публикации условные</p>
+  </div>
+ </div>
+</div>
+
+<section><div class="wrap">
+ <h2>Как это работает</h2><p class="sub">Три шага — дальше сайт обновляется сам.</p>
+ <div class="flow" id="flow"><div class="fl"><i></i></div>
+  <div class="step glass"><div class="num">1</div><h3>Оставьте заявку</h3><p>Войдите и укажите свой публичный канал.</p><div class="vis"><span class="f">@your_channel</span><span class="chip">Заявка</span></div></div>
+  <div class="step glass"><div class="num">2</div><h3>Добавьте бота</h3><p>Мы покажем, как добавить бота в канал, подключение завершим вручную.</p><div class="vis"><span class="chip">Администраторы</span><span class="arrow">→</span><span class="chip g">+ Бот</span></div></div>
+  <div class="step glass"><div class="num">3</div><h3>Публикуйте</h3><p>Новые тексты и фото появляются на сайте, ссылка ждёт в кабинете.</p><div class="vis"><span class="mini"><span class="cv"></span>Новый пост</span><span class="arrow">→</span><span class="chip g">Сайт</span></div></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Что получится</h2><p class="sub">Так выглядит сайт канала: лента публикаций и своя страница у каждой.</p>
+ <div class="browserbig"><div class="bb"><i></i><i></i><i></i><span>tg4you.ru/site/anna</span></div><div class="bs" id="homeSite"></div></div>
+ <p style="margin:18px 0 0"><a class="btn btn-ghost" href="#site">Открыть пример →</a></p>
+</div></section>
+
+<section><div class="wrap">
+ <h2>В бете</h2><p class="sub">Честно о том, что уже работает и чего пока нет.</p>
+ <div class="cols">
+  <div class="beta glass"><h3>Работает</h3><ul><li>Один публичный канал</li><li>Новые тексты из публикаций</li><li>Одно фото из публикации</li><li>Вход через Яндекс, Google или почту — без пароля</li></ul></div>
+  <div class="beta glass no"><h3>Пока нет</h3><ul><li>Старых записей канала</li><li>Видео</li><li>Альбомов</li></ul><div class="next">Следующий этап — публикации на вашем сайте. Пока недоступно.</div></div>
+ </div>
+ <div class="ph">место для условий после беты (когда появятся)</div>
+</div></section>
+
+<section><div class="wrap"><form class="find glass" id="findf"><label for="fq">Уже подключили канал?</label><input class="inp" id="fq" placeholder="@your_channel" autocomplete="off"><button class="btn btn-main" type="submit">Найти</button><p class="found" id="found" hidden></p></form></div></section>
+
+<section><div class="wrap"><div class="cta glass"><h2>Ведите канал — сайт появится сам</h2><a class="btn btn-main" href="#connect">Подключить канал</a><p class="note" style="justify-content:center"><b class="dot"></b>Бесплатная закрытая бета · подключаем лично</p></div></div></section>
+<footer><div class="wrap"><span>© Telegram Зеркало · бета</span><a href="#home">Условия беты</a><a href="#home">О данных и cookie</a></div></footer>
+</main>
+
+<!-- ПОСАДОЧНАЯ -->
+<main data-page="landing">
+<div class="wrap">
+ <div class="hero">
+  <div>
+   <span class="tag" id="lTag"></span>
+   <h1 id="lH" style="font-size:clamp(34px,4.6vw,62px)"></h1>
+   <p class="lead" id="lP"></p>
+   <div class="acts"><a class="btn btn-main" href="#connect">Подключить канал</a></div>
+   <p class="note"><b class="dot"></b>Бесплатная закрытая бета · подключаем лично</p>
+   <div class="aud" role="navigation" aria-label="Аудитория"><a href="#landing" data-a="landing">Эксперту</a><a href="#landing-author" data-a="landing-author">Автору</a><a href="#landing-school" data-a="landing-school">Школе</a></div>
+  </div>
+  <div class="browserbig"><div class="bb"><i></i><i></i><i></i><span id="lUrl"></span></div><div class="bs" id="lSite"></div></div>
+ </div>
+</div>
+<section><div class="wrap"><h2 style="font-size:clamp(26px,3vw,36px)">Что это даёт</h2><div class="three" id="lThree"></div></div></section>
+<section><div class="wrap"><div class="cta glass" style="padding:34px 24px"><h2 style="margin-bottom:16px">Подключите канал в бете</h2><a class="btn btn-main" href="#connect">Подключить канал</a></div></div></section>
+<footer><div class="wrap"><span>© Telegram Зеркало · бета</span><a href="#home">Условия беты</a><a href="#home">О данных и cookie</a></div></footer>
+</main>
+
+<!-- САЙТ КАНАЛА -->
+<main data-page="site">
+<div class="wrap">
+ <div class="tbar"><span class="sug">предложение: темы оформления, сейчас их нет</span>
+  <div class="seg" role="group" aria-label="Тема оформления"><button data-th="light" aria-pressed="true">Светлая</button><button data-th="warm" aria-pressed="false">Тёплая</button><button data-th="contrast" aria-pressed="false">Контраст</button></div></div>
+ <div id="siteBox"></div>
+</div>
+<footer><div class="wrap"><a href="#home">← На сайт Telegram Зеркала</a></div></footer>
+</main>
+
+<!-- ПОДКЛЮЧЕНИЕ -->
+<main data-page="connect">
+<div class="wrap">
+ <div class="wiz glass">
+  <div class="pan on" data-p="1">
+   <h1>Оставьте заявку</h1><p class="sub">Вход — через Яндекс, Google или почту, без пароля. Укажите свой публичный канал.</p>
+   <label for="cn" style="font-weight:800">Ссылка или @имя публичного канала</label>
+   <div class="row"><input class="inp" id="cn" placeholder="@your_channel" autocomplete="off" style="flex:1 1 260px"><button class="btn btn-main" id="go1">Оставить заявку</button></div>
+  </div>
+  <div class="pan" data-p="2">
+   <h1>Добавьте бота</h1><p class="sub">Три действия в Telegram — и канал почти подключён.</p>
+   <div class="frames">
+    <div class="fr"><div class="scr"><i class="w"></i><i></i><i></i></div>1. Откройте канал</div>
+    <div class="fr"><div class="scr"><i></i><i class="w"></i><i></i></div>2. Администраторы</div>
+    <div class="fr"><div class="scr"><i></i><i class="hot"></i><i class="w"></i></div>3. Добавить бота</div>
+   </div>
+   <div class="row"><button class="btn btn-ghost" data-back="1">Назад</button><button class="btn btn-main" id="go2">Я добавил(а) бота</button></div>
+  </div>
+  <div class="pan" data-p="3">
+   <h1>Готово</h1><p class="sub">Ссылка на сайт вашего канала:</p>
+   <div class="done"><b class="dot"></b><a href="#site" id="doneLink">tg4you.ru/site/your_channel</a></div>
+   <p style="margin:14px 0 0;color:var(--mut)">Подключение завершаем вручную, сообщим на почту.</p>
+   <div class="row"><a class="btn btn-main" href="#site">Открыть пример сайта</a><button class="btn btn-ghost" data-back="1">Начать заново</button></div>
+  </div>
+ </div>
+</div>
+<footer><div class="wrap"><a href="#home">← На главную</a></div></footer>
+</main>
+
+<div class="cookie glass" id="ck"><span><span class="cl">Мы используем только нужные для работы cookie.</span><span class="cs">Cookie — только для работы сайта</span></span><div><button id="ckn">Отклонить</button><button class="ok" id="cky">Принять</button></div></div>
+
+<script>
+(function(){
+var CH={
+anna:{name:'Анна · Интерьеры',desc:'Заметки о том, как сделать дом светлее',l:'А',url:'tg4you.ru/site/anna',posts:[
+ {t:'Как сделать комнату светлее',x:'Начните с трёх вещей: освободите подоконник, добавьте свет у кресла и выберите светлый текстиль.',r:'Свет',d:'30 ноября',c:'window',m:['Подоконник — самый дешёвый источник света: уберите с него всё лишнее.','Свет у кресла: торшер с тёплым рассеянным светом сделает вечер мягче.','Светлый текстиль — плед, наволочки, скатерть — добавляет комнате воздуха.']},
+ {t:'Три ошибки с тёплым светом',x:'Жёлтая лампа над рабочим столом утомляет глаза быстрее, чем кажется.',r:'Свет',d:'27 ноября',c:'lamp'},
+ {t:'Маленькая кухня: что убрать со столешницы',x:'Оставьте только то, чем пользуетесь каждый день.',r:'Кухня',d:'24 ноября',c:'kitchen'},
+ {t:'Зеркало напротив окна',x:'Одно зеркало в нужном месте добавляет комнате света и глубины.',r:'Свет',d:'21 ноября',c:'mirror'},
+ {t:'Плед и торшер: уголок для чтения',x:'Для хорошего вечера хватает кресла, лампы и пледа.',r:'Уют',d:'18 ноября',c:'read'}]},
+city:{name:'Заметки о городе',desc:'Прогулки, дворы и вывески',l:'З',url:'tg4you.ru/site/zametki',posts:[
+ {t:'Двор, в который хочется вернуться',x:'Два тополя, лавка и окно с геранью: иногда этого достаточно.',r:'Дворы',d:'29 ноября',c:'yard'},
+ {t:'Вывески, которые пережили девяностые',x:'Буквы на фасаде держатся дольше, чем многие вещи вокруг.',r:'Вывески',d:'25 ноября',c:'sign'}]},
+school:{name:'Школа рисунка «Линия»',desc:'Короткие уроки и разборы работ',l:'Л',url:'tg4you.ru/site/liniya',posts:[
+ {t:'Урок 4. Светотень на простых формах',x:'Куб, шар и цилиндр: учимся видеть, где свет, где полутень, где тень.',r:'Уроки',d:'30 ноября',c:'cube'},
+ {t:'Разбор домашних работ: перспектива',x:'Три частые ошибки в перспективе и как исправить их за один вечер.',r:'Разборы',d:'26 ноября',c:'persp'}]}
+};
+var AUD={
+'landing':{k:'anna',tag:'Экспертам',h:'Ваши разборы находят не только подписчики',p:'Каждая публикация канала становится страницей сайта с собственной ссылкой: её можно отправить клиенту и найти через поиск.',b:['Ссылка на каждую публикацию|Разбор можно отправить клиенту одной ссылкой.','Читать можно без Telegram|Клиент открывает страницу в обычном браузере.','Ничего не нужно копировать вручную|Публикуете в канале как обычно — страница появляется сама.'],n:3},
+'landing-author':{k:'city',tag:'Авторам',h:'Канал как личный журнал',p:'Тексты и фото из канала складываются в аккуратную ленту на сайте — для тех, кто не пользуется Telegram.',b:['Лента вместо переписки|Тексты и фото из канала собраны в аккуратную ленту.','Читать можно без Telegram|Читателю не нужно ставить мессенджер.','Ничего не нужно копировать вручную|Пишете в канале — лента на сайте дополняется сама.'],n:2},
+'landing-school':{k:'school',tag:'Школам и курсам',h:'Материалы курса — по одной ссылке',p:'Анонсы, конспекты и разборы из канала школы доступны ученикам на сайте, без поиска по ленте.',b:['Ссылка на каждый материал|Конспект или разбор можно отправить ученику отдельной ссылкой.','Учиться можно без Telegram|Страницы открываются в обычном браузере.','Ничего не нужно копировать вручную|Публикуете в канале школы — материал появляется на сайте.'],n:2}
+};
+var SC={
+window:'<rect x="48" y="14" width="64" height="62" rx="4" fill="#fff" opacity=".92"/><path d="M80 14v62M48 45h64" stroke="#9db8e8" stroke-width="3"/><polygon points="48,76 112,76 150,100 20,100" fill="#fff" opacity=".5"/><rect x="124" y="64" width="14" height="18" rx="3" fill="#7c5cff" opacity=".5"/><circle cx="131" cy="56" r="9" fill="#22d3a0" opacity=".6"/>',
+lamp:'<circle cx="80" cy="40" r="36" fill="#fff6d6" opacity=".75"/><path d="M64 34l6-18h20l6 18z" fill="#fff"/><path d="M80 34v52" stroke="#7a86ad" stroke-width="3"/><rect x="64" y="86" width="32" height="5" rx="2" fill="#7a86ad"/><rect x="14" y="62" width="40" height="28" rx="9" fill="#fff" opacity=".85"/>',
+kitchen:'<rect y="64" width="160" height="36" fill="#fff" opacity=".65"/><rect x="10" y="10" width="62" height="30" rx="4" fill="#fff" opacity=".75"/><rect x="88" y="10" width="62" height="30" rx="4" fill="#fff" opacity=".75"/><rect x="26" y="44" width="24" height="20" rx="4" fill="#2aabee" opacity=".65"/><ellipse cx="104" cy="60" rx="18" ry="5" fill="#7c5cff" opacity=".4"/><rect x="92" y="46" width="24" height="14" rx="3" fill="#7c5cff" opacity=".5"/>',
+mirror:'<ellipse cx="80" cy="48" rx="27" ry="39" fill="#fff" opacity=".85" stroke="#a8b6e8" stroke-width="4"/><ellipse cx="72" cy="38" rx="9" ry="20" fill="#bfeaff" opacity=".8" transform="rotate(18 72 38)"/><rect x="118" y="66" width="14" height="22" rx="3" fill="#7c5cff" opacity=".5"/><circle cx="125" cy="58" r="9" fill="#22d3a0" opacity=".6"/>',
+read:'<rect x="36" y="46" width="72" height="38" rx="14" fill="#fff" opacity=".88"/><rect x="30" y="54" width="16" height="30" rx="8" fill="#fff"/><rect x="98" y="54" width="16" height="30" rx="8" fill="#fff"/><path d="M62 52h30l-4 32H66z" fill="#ff9ec4" opacity=".75"/><path d="M124 24v62" stroke="#7a86ad" stroke-width="3"/><ellipse cx="124" cy="24" rx="15" ry="8" fill="#fff"/>',
+yard:'<rect x="10" y="22" width="52" height="68" fill="#fff" opacity=".65"/><rect x="18" y="32" width="12" height="14" fill="#9db8e8"/><rect x="42" y="32" width="12" height="14" fill="#9db8e8"/><rect x="18" y="56" width="12" height="14" fill="#9db8e8"/><rect x="42" y="56" width="12" height="14" fill="#9db8e8"/><circle cx="108" cy="44" r="24" fill="#4cc9a0" opacity=".65"/><path d="M108 60v28" stroke="#6b7aa8" stroke-width="4"/><rect x="82" y="78" width="40" height="5" rx="2" fill="#fff"/>',
+sign:'<rect x="22" y="28" width="116" height="38" rx="7" fill="#fff" opacity=".9"/><path d="M38 47h84" stroke="#7c5cff" stroke-width="7" stroke-linecap="round" opacity=".8"/><path d="M50 66v22M110 66v22" stroke="#7a86ad" stroke-width="3"/>',
+cube:'<ellipse cx="80" cy="88" rx="44" ry="7" fill="#7c8ee0" opacity=".3"/><polygon points="80,18 114,36 80,54 46,36" fill="#fff"/><polygon points="46,36 80,54 80,90 46,72" fill="#b7c4f2"/><polygon points="80,54 114,36 114,72 80,90" fill="#8e9fe0"/>',
+persp:'<g stroke="#8ea3dc" stroke-width="1.5" opacity=".8"><path d="M80 38L0 100M80 38L160 100M80 38L0 60M80 38L160 60M80 38L40 100M80 38L120 100"/></g><rect x="62" y="48" width="36" height="28" fill="#fff" opacity=".85"/><polygon points="62,48 80,38 98,48" fill="#c9bcff"/>'
+};
+function cv(k){return '<div class="cv '+k+'"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'+SC[k]+'</svg></div>'}
+function $(s,r){return (r||document).querySelector(s)}
+function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))}
+var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* сайт канала */
+function buildSite(box,key,o){
+ o=o||{};var c=CH[key],ps=c.posts.slice(0,o.n||99),mini=!!o.mini;
+ box.innerHTML='<div class="site'+(mini?' mini':'')+'" data-theme="'+(o.theme||'light')+'"><div class="sh"><i class="av">'+c.l+'</i><div><'+(mini?'h2':'h1')+'>'+c.name+'</'+(mini?'h2':'h1')+'><p>'+c.desc+'</p></div>'+(mini?'<span class="btn btn-ghost" aria-hidden="true">Открыть в Telegram</span>':'<button class="btn">Открыть в Telegram</button>')+'</div><div class="view"></div><p class="made">Сделано в Telegram Зеркале</p></div>';
+ var site=$('.site',box),view=$('.view',site);
+ function grid(){
+  view.innerHTML='<div class="grid">'+ps.map(function(p,i){return '<article class="card'+(i===0&&!mini?' new':'')+'">'+(i===0&&!mini?'<span class="badge">Новое</span>':'')+cv(p.c)+'<div class="tx"><small><em>'+p.r+'</em> · '+p.d+'</small><h3>'+p.t+'</h3><p>'+p.x+'</p>'+(mini?'<span class="rd" aria-hidden="true">Читать →</span>':'<button class="rd" data-i="'+i+'">Читать →</button>')+'</div></article>'}).join('')+'</div>';
+ }
+ function post(i){
+  var p=ps[i];
+  view.innerHTML='<div class="read"><button class="back">← Все публикации</button>'+cv(p.c)+'<small style="color:var(--sm);font-weight:700"><em style="font-style:normal;color:var(--sa)">'+p.r+'</em> · '+p.d+'</small><h1>'+p.t+'</h1><p>'+p.x+'</p>'+(p.m?p.m.map(function(s){return '<p>'+s+'</p>'}).join(''):'<p>Так выглядит полная публикация на сайте: текст и одно фото из поста в Telegram, у страницы своя ссылка.</p>')+'</div>';
+  window.scrollTo(0,0);
+ }
+ if(!mini)site.addEventListener('click',function(e){
+  var r=e.target.closest('.rd');if(r)post(+r.dataset.i);
+  if(e.target.closest('.back'))grid();
+ });
+ grid();
+}
+
+/* герой: пост прилетает */
+var hf=$('#hf'),pb=$('#pb'),idx=0,ORDER=[0,3,4,2,1],timers=[],loop=null,island=$('#island'),since=3,onHome=false;
+function T(f,ms){timers.push(setTimeout(f,ms))}
+function mc(p,fresh){var d=document.createElement('div');d.className='mc'+(fresh?' new':'');d.innerHTML=cv(p.c)+'<div><small>'+p.r+' · '+(fresh?'только что':p.d)+'</small><b>'+p.t+'</b></div>';return d}
+function bubble(p){var d=document.createElement('div');d.className='bub';d.innerHTML=cv(p.c)+'<b>'+p.t+'</b><span>'+p.x+'</span><i>'+(fresh_time())+'</i>';return d}
+function fresh_time(){var n=new Date();return ('0'+n.getHours()).slice(-2)+':'+('0'+n.getMinutes()).slice(-2)}
+function heroInit(){
+ var P=CH.anna.posts;hf.innerHTML='';pb.innerHTML='';idx=0;
+ hf.appendChild(mc(P[2]));hf.appendChild(mc(P[1]));
+ pb.appendChild(bubble(P[2]));
+}
+function spark(frozen){
+ var svg=$$('#scene .link').filter(function(s){return getComputedStyle(s).display!=='none'})[0];if(!svg)return;
+ var path=$('.base',svg),tr=$('.tr',svg),sp=$('.sp',svg),L=path.getTotalLength();
+ function at(t){var q=path.getPointAtLength(t*L);sp.setAttribute('cx',q.x);sp.setAttribute('cy',q.y);sp.style.opacity=1;var s=Math.min(t,.3);tr.setAttribute('stroke-dasharray',s+' 2');tr.setAttribute('stroke-dashoffset',-(t-s))}
+ if(frozen){at(.78);return}
+ var t0=null;function step(ts){if(t0===null)t0=ts;var t=Math.min((ts-t0)/950,1);at(1-Math.pow(1-t,2));if(t<1)requestAnimationFrame(step);else{sp.style.opacity=0;tr.setAttribute('stroke-dasharray','0 2')}}
+ requestAnimationFrame(step);
+}
+function setIsland(s){island.dataset.state=s}
+function fire(frozen){
+ var p=CH.anna.posts[ORDER[idx%ORDER.length]];idx++;
+ pb.appendChild(bubble(p));while(pb.children.length>2)pb.removeChild(pb.firstChild);
+ function land(){
+  $$('.mc',hf).forEach(function(e){e.classList.remove('new')});
+  hf.insertBefore(mc(p,true),hf.firstChild);
+  while(hf.children.length>3)hf.removeChild(hf.lastChild);
+  since=0;setIsland('new');
+ }
+ if(frozen){hf.parentNode.classList.add('freeze');land();spark(true);return}
+ T(function(){spark(false)},800);
+ T(land,1750);
+ T(function(){if(onHome)setIsland('idle')},4400);
+}
+function startHero(demo){
+ stopHero();onHome=true;heroInit();
+ if(demo||reduced){fire(true);return}
+ T(function(){fire(false)},1200);
+ loop=setInterval(function(){fire(false)},7000);
+}
+function stopHero(){timers.forEach(clearTimeout);timers=[];if(loop)clearInterval(loop);loop=null;onHome=false;hf.parentNode.classList.remove('freeze')}
+setInterval(function(){since++;$('#sec').textContent=since},1000);
+
+/* как работает: зарядка линии */
+function charge(){
+ var f=$('#flow');if(!f||f.offsetParent===null)return;
+ var r=f.getBoundingClientRect(),vh=innerHeight,p=Math.max(0,Math.min(1,(vh*.88-r.top)/(r.height*.85)));
+ f.style.setProperty('--p',p.toFixed(3));
+ $$('.step',f).forEach(function(s,i){s.classList.toggle('on',p>=i/3+.04)});
+}
+addEventListener('scroll',charge,{passive:true});addEventListener('resize',charge);
+
+/* подключение */
+var step=1;
+function setStep(n,silent){
+ step=n;$$('.pan').forEach(function(p){p.classList.toggle('on',+p.dataset.p===n)});
+ $$('.i-steps span[data-s]').forEach(function(s){var k=+s.dataset.s;s.className=k<n?'done':(k===n?'cur':'')});
+ $$('.i-steps span[data-s] i').forEach(function(e,i){e.textContent=(i+1<n)?'✓':(i+1)});
+}
+$('#go1').onclick=function(){var v=$('#cn').value.trim().replace(/^https?:\/\/t\.me\//,'').replace(/^@/,'')||'your_channel';$('#doneLink').textContent='tg4you.ru/site/'+v;setStep(2)};
+$('#go2').onclick=function(){setStep(3)};
+$$('[data-back]').forEach(function(b){b.onclick=function(){setStep(1)}});
+
+/* прочее */
+$$('.seg button').forEach(function(b){b.onclick=function(){$$('.seg button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});$('#siteBox .site').dataset.theme=b.dataset.th}});
+$('#findf').onsubmit=function(e){e.preventDefault();var v=$('#fq').value.trim()||'@your_channel',f=$('#found');f.hidden=false;f.innerHTML='Демонстрация: сайт канала '+v.replace(/</g,'')+' — <a href="#site">открыть пример</a>'};
+$('#ckn').onclick=$('#cky').onclick=function(){$('#ck').classList.add('gone')};
+
+function landing(h){
+ var a=AUD[h]||AUD.landing,c=CH[a.k];
+ $('#lTag').textContent=a.tag;$('#lH').textContent=a.h;$('#lP').textContent=a.p;$('#lUrl').textContent=c.url;
+ $$('.aud a').forEach(function(x){x.classList.toggle('on',x.dataset.a===h)});
+ buildSite($('#lSite'),a.k,{mini:true,n:a.n});
+ $('#lThree').innerHTML=a.b.map(function(s){s=s.split('|');return '<div class="glass"><h3>'+s[0]+'</h3><p>'+s[1]+'</p></div>'}).join('');
+}
+
+function route(){
+ var h=(location.hash||'#home').slice(1),demo=/-demo$/.test(h);if(demo)h=h.slice(0,-5);
+ var page=h.indexOf('landing')===0?'landing':h;
+ if(['home','landing','site','connect'].indexOf(page)<0){page='home';h='home'}
+ $$('main').forEach(function(m){m.classList.toggle('on',m.dataset.page===page)});
+ $$('#mnav a').forEach(function(a){a.classList.toggle('act',a.getAttribute('href')==='#'+h+(demo?'-demo':''))});
+ window.scrollTo(0,0);
+ stopHero();
+ if(page==='home'){setIsland('idle');startHero(demo)}
+ else if(page==='connect'){setStep(demo?2:1);setIsland('steps')}
+ else setIsland('idle');
+ if(page==='landing')landing(h);
+ if(page==='site')buildSite($('#siteBox'),'anna',{});
+ setTimeout(charge,30);
+}
+buildSite($('#homeSite'),'anna',{mini:true,n:3});
+addEventListener('hashchange',route);
+route();
+})();
+</script>
+</body>
+</html>
