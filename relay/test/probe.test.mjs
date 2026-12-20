@@ -12,7 +12,7 @@ async function fixture(t) {
   const api = {
     async call(method, payload) {
       calls.push([method, payload]);
-      if (method === 'getMe') return { id: 123, username: 'tg4you_local_test_bot' };
+      if (method === 'getMe') return { id: 123, username: 'Tg4you_local_test_bot' };
       if (method === 'getWebhookInfo') return { url: '' };
       if (method === 'getUpdates') return [{ update_id: 7, channel_post: { message_id: 4, chat: { id: -1001 }, text: 'private text' } }];
       throw new Error('Unexpected method');
