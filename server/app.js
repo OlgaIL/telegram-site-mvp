@@ -8,6 +8,8 @@ const { feedRouter } = require('./routes/feed.routes');
 const { telegramRouter } = require('./routes/telegram.routes');
 const { widgetRouter } = require('./routes/widget.routes');
 const { authRouter } = require('./routes/auth.routes');
+const { createIngestRouter } = require('./routes/telegram-ingest.routes');
+const { pool } = require('./db');
 
 const app = express();
 
@@ -28,6 +30,13 @@ app.use((req, res, next) => {
   return next();
 });
 
+app.use(createIngestRouter({
+  pool,
+  keyConfig: process.env.RELAY_INGEST_KEYS,
+  botConfig: process.env.RELAY_ALLOWED_BOT_IDS,
+  uploadsDir: env.uploadsDir,
+  onError: error => logger.error({ code: error.code }, 'relay ingest transaction failed'),
+}));
 app.use(express.json({ limit: '2mb' }));
 app.use('/public', express.static(path.join(__dirname, 'public')));
 app.use('/uploads/telegram', express.static(path.resolve(env.uploadsDir)));
