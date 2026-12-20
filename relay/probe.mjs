@@ -52,7 +52,7 @@ export function createTelegram(token, { base = 'https://api.telegram.org', fetch
 
 export async function verifyTestBot(api) {
   const me = await api.call('getMe');
-  if (me.username !== TEST_BOT || !Number.isSafeInteger(me.id)) {
+  if (typeof me?.username !== 'string' || me.username.toLowerCase() !== TEST_BOT || !Number.isSafeInteger(me.id)) {
     throw new Error(`Разрешён только @${TEST_BOT}. Опрос не запущен.`);
   }
   return me;
