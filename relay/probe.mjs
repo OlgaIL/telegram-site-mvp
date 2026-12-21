@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const TEST_BOT = 'tg4you_local_test_bot';
 const MAX_PHOTO = 10 * 1024 * 1024;
 
-export function createTelegram(token, { base = 'https://api.telegram.org', fetcher = fetch } = {}) {
+export function createTelegram(token, { base = 'https://api.telegram.org', fetcher = fetch, signal } = {}) {
   if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) throw new Error('Задайте BOT_TOKEN тестового бота.');
   const origin = new URL(base);
   if (origin.origin !== 'https://api.telegram.org' && !(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) && origin.protocol === 'http:')) {
@@ -14,7 +14,8 @@ export function createTelegram(token, { base = 'https://api.telegram.org', fetch
   }
   async function request(url, options = {}, timeout = 10_000) {
     try {
-      return await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeout) });
+      const deadline = AbortSignal.timeout(timeout);
+      return await fetcher(url, { ...options, redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     } catch {
       // Never print fetch errors: they may contain a URL with the bot token.
       throw new Error('Сетевая ошибка или таймаут Telegram.');
