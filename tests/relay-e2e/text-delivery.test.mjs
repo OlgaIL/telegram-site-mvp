@@ -8,7 +8,7 @@ import express from 'express';
 import { PGlite } from '@electric-sql/pglite';
 import routes from '../../server/routes/telegram-ingest.routes.js';
 import signing from '../../relay/signature.cjs';
-import { collectOnce, runRelay } from '../../relay/src/main.js';
+import { collectOnce, relayProfile, runRelay } from '../../relay/src/main.js';
 import { openQueue } from '../../relay/src/queue.js';
 import { createDelivery, createSignedSender } from '../../relay/src/delivery.js';
 import { createMediaDelivery } from '../../relay/src/media.js';
@@ -35,8 +35,16 @@ test('signature matches the agreed fixture', async () => {
 });
 
 test('test relay cannot send to the live site', async () => {
-  await assert.rejects(runRelay({ RELAY_INSTANCE: 'test', EXPECTED_BOT_ID: '123', RELAY_DATA_DIR: 'unused',
+  await assert.rejects(runRelay({ RELAY_INSTANCE: 'test', EXPECTED_BOT_ID: '9173812389', RELAY_DATA_DIR: 'unused',
     INGEST_BASE_URL: 'https://tg4you.ru' }), /separate staging destination/);
+});
+
+test('main relay requires the main bot ID and live destination', () => {
+  const settings = { RELAY_INSTANCE: 'main', EXPECTED_BOT_ID: '8628518212', RELAY_DATA_DIR: 'unused',
+    INGEST_BASE_URL: 'https://tg4you.ru' };
+  assert.equal(relayProfile(settings).username, 'test_site_mvp_bot');
+  assert.throws(() => relayProfile({ ...settings, EXPECTED_BOT_ID: '9173812389' }), /does not match/);
+  assert.throws(() => relayProfile({ ...settings, INGEST_BASE_URL: 'https://stage.example.com' }), /live destination/);
 });
 
 test('durable queue delivers and recovers text, edits and photos over HTTP', async t => {

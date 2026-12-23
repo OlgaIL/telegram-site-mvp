@@ -2,9 +2,10 @@ const express = require('express');
 const { timingSafeEqual } = require('node:crypto');
 const { TextDecoder } = require('node:util');
 const { unlink } = require('node:fs/promises');
-const { EVENT_PATH, JSON_TYPE, signRequest } = require('../../relay/signature.cjs');
+const { EVENT_PATH, HEARTBEAT_PATH, JSON_TYPE, signRequest } = require('../../relay/signature.cjs');
 const { parseEvent, saveEvent } = require('../services/relay-ingest.service');
 const { stagePhoto, storePhoto, MAX_PHOTO_BYTES } = require('../services/relay-media.service');
+const { validHeartbeat, relayHealthy } = require('../services/relay-heartbeat.service');
 
 function createIngestRouter({ pool, keyConfig, botConfig, uploadsDir, now = Date.now, onError = () => {} }) {
   const keys = new Map();
@@ -41,17 +42,22 @@ function createIngestRouter({ pool, keyConfig, botConfig, uploadsDir, now = Date
     return timingSafeEqual(Buffer.from(want, 'hex'), Buffer.from(signature, 'hex'));
   }
 
-  router.post(EVENT_PATH, authorize, (req, res, next) => {
-    if (req.originalUrl !== EVENT_PATH) return res.sendStatus(400);
-    if (req.get('content-type') !== JSON_TYPE) return res.sendStatus(415);
-    return rawJson(req, res, error => error ? res.sendStatus(error.status === 413 ? 413 : 400) : next());
-  }, async (req, res) => {
-    const body = req.body;
-    if (!Buffer.isBuffer(body)) return res.sendStatus(400);
-    if (!signed(req, res, { contentType: JSON_TYPE, body })) return res.sendStatus(401);
-    let payload;
-    try { payload = JSON.parse(decoder.decode(body)); } catch { return res.sendStatus(400); }
-    const event = parseEvent(payload, Number(res.locals.auth.botId));
+  function signedJson(path) {
+    return [authorize, (req, res, next) => {
+      if (req.originalUrl !== path) return res.sendStatus(400);
+      if (req.get('content-type') !== JSON_TYPE) return res.sendStatus(415);
+      return rawJson(req, res, error => error ? res.sendStatus(error.status === 413 ? 413 : 400) : next());
+    }, (req, res, next) => {
+      const body = req.body;
+      if (!Buffer.isBuffer(body)) return res.sendStatus(400);
+      if (!signed(req, res, { contentType: JSON_TYPE, body })) return res.sendStatus(401);
+      try { req.body = JSON.parse(decoder.decode(body)); } catch { return res.sendStatus(400); }
+      return next();
+    }];
+  }
+
+  router.post(EVENT_PATH, signedJson(EVENT_PATH), async (req, res) => {
+    const event = parseEvent(req.body, Number(res.locals.auth.botId));
     if (!event) return res.sendStatus(422);
     try {
       const status = await saveEvent(pool, event);
@@ -60,6 +66,32 @@ function createIngestRouter({ pool, keyConfig, botConfig, uploadsDir, now = Date
       onError(error);
       return res.sendStatus(500);
     }
+  });
+
+  router.post(HEARTBEAT_PATH, signedJson(HEARTBEAT_PATH), async (req, res) => {
+    const at = now();
+    const botId = Number(res.locals.auth.botId);
+    if (!validHeartbeat(req.body, botId, at)) return res.sendStatus(422);
+    try {
+      await pool.query(`insert into relay_heartbeats (bot_id, received_at, sent_at, payload) values ($1,$2,$3,$4)
+        on conflict (bot_id) do update set received_at=excluded.received_at, sent_at=excluded.sent_at, payload=excluded.payload
+        where relay_heartbeats.sent_at < excluded.sent_at`, [botId, new Date(at), req.body.sent_at, JSON.stringify(req.body)]);
+      return res.json({ status: 'stored' });
+    } catch (error) {
+      onError(error);
+      return res.sendStatus(500);
+    }
+  });
+
+  router.get('/telegram/ingest/health', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const degraded = () => res.status(503).json({ status: 'degraded' });
+    if (!keys.size || !botIds.size) return degraded();
+    try {
+      const { rows } = await pool.query('select received_at, payload from relay_heartbeats where bot_id = any($1::bigint[])', [[...botIds]]);
+      if (rows.length === botIds.size && rows.every(row => relayHealthy(row, now()))) return res.json({ status: 'ok' });
+    } catch (error) { onError(error); }
+    return degraded();
   });
   router.put('/telegram/ingest/media/:uniqueId', authorize, async (req, res) => {
     if (!uploadsDir) return res.sendStatus(503);

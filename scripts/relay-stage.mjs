@@ -24,7 +24,7 @@ pool.on('error', error => console.error('stage database error', error.code ?? er
 const migrationClient = await pool.connect();
 try {
   await migrationClient.query('begin');
-  for (const name of ['001_create_channels.sql', '002_create_posts.sql', '010_telegram_ingest.sql']) {
+  for (const name of ['001_create_channels.sql', '002_create_posts.sql', '010_telegram_ingest.sql', '011_relay_heartbeats.sql']) {
     await migrationClient.query(await readFile(new URL(`../server/db/migrations/${name}`, import.meta.url), 'utf8'));
   }
   await migrationClient.query('commit');

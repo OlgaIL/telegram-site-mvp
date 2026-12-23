@@ -7,7 +7,7 @@ const TEST_BOT = 'tg4you_local_test_bot';
 const MAX_PHOTO = 10 * 1024 * 1024;
 
 export function createTelegram(token, { base = 'https://api.telegram.org', fetcher = fetch, signal } = {}) {
-  if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) throw new Error('Задайте BOT_TOKEN тестового бота.');
+  if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) throw new Error('Задайте BOT_TOKEN.');
   const origin = new URL(base);
   if (origin.origin !== 'https://api.telegram.org' && !(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) && origin.protocol === 'http:')) {
     throw new Error('Недопустимый адрес Telegram.');

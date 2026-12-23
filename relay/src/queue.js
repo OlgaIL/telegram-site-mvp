@@ -39,6 +39,12 @@ export function openQueue(directory, botId) {
     const addPhoto = db.prepare('insert into media (bot_id,file_unique_id,file_id,received_at) values (?,?,?,?) on conflict do nothing');
     const pendingPhoto = db.prepare("select * from media where state='pending' and next_attempt_at<=? order by received_at, file_unique_id limit 1");
     const markPhoto = db.prepare("update media set state=?, attempts=attempts+1, next_attempt_at=?, last_error=?, uploaded_at=? where bot_id=? and file_unique_id=? and state='pending'");
+    const updateStats = db.prepare(`select count(*) filter (where state = 'ready') as depth,
+      min(received_at) filter (where state = 'ready') as oldest,
+      count(*) filter (where state = 'dead') as dead from updates where state in ('ready','dead')`);
+    const mediaStats = db.prepare(`select count(*) filter (where state = 'pending') as depth,
+      min(received_at) filter (where state = 'pending') as oldest,
+      count(*) filter (where state = 'failed') as dead from media where state in ('pending','failed')`);
     return {
       offset(now = Date.now()) {
         const lastBatch = Number(meta.get('last_batch_at')?.value);
@@ -72,6 +78,20 @@ export function openQueue(directory, botId) {
       mark: (row, { state, next = 0, delivered = null, reason = null }) => mark.run(state, next, delivered, reason, row.seq),
       pendingPhoto: at => pendingPhoto.get(at),
       markPhoto: (row, { state, next = 0, reason = null, uploaded = null }) => markPhoto.run(state, next, reason, uploaded, row.bot_id, row.file_unique_id),
+      stats(now) {
+        const events = updateStats.get();
+        const photos = mediaStats.get();
+        const lastBatch = Number(meta.get('last_batch_at')?.value);
+        const age = receivedAt => receivedAt === null ? 0 : Math.max(0, Math.floor((now - receivedAt) / 1000));
+        return {
+          queue_depth: events.depth,
+          oldest_undelivered_age_sec: age(events.oldest),
+          media_pending: photos.depth,
+          oldest_media_age_sec: age(photos.oldest),
+          dead_letters: events.dead + photos.dead,
+          last_update_at: Number.isFinite(lastBatch) ? new Date(lastBatch).toISOString() : null,
+        };
+      },
       close: () => db.close(),
     };
   } catch (error) {
