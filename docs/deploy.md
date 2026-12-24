@@ -78,6 +78,7 @@ Required client values:
 ```env
 API_BASE_URL=http://127.0.0.1:3100
 NEXT_PUBLIC_API_BASE_URL=https://tg4you.ru
+NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=@your_real_bot
 ```
 
 Run the migration and build before starting PM2:
@@ -119,6 +120,11 @@ After HTTPS is working:
 3. Keep VK disabled until its OAuth flow is verified on the production domain.
 
 ## Update release
+
+Email login adds migration 009. Configure the root .env using [email-auth.md](email-auth.md)
+before enabling EMAIL_AUTH_ENABLED. Until SMTP is configured the email button stays hidden.
+Google, Yandex and VK retain their individual *_AUTH_ENABLED flags.
+The staged email-auth release and rollback steps are in [email-auth-release.md](email-auth-release.md).
 
 ```bash
 cd /var/www/tg4you.ru/app
